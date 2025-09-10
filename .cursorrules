@@ -1,0 +1,117 @@
+# Database Interaction Rules
+
+## Drizzle ORM Usage Policy
+
+- **ALWAYS** use the Drizzle ORM for all database interactions in this project
+- **NEVER** use raw SQL queries or other ORMs
+- **ALWAYS** import database functions from `src/lib/db/queries.ts`
+- **ALWAYS** use the schema definitions from `src/lib/db/schema.ts`
+
+## Database Schema Structure
+
+The project uses the following main tables:
+- `decks` - Flashcard decks belonging to users
+- `cards` - Individual flashcards within decks
+- `studySessions` - Records of study sessions
+- `cardProgress` - Spaced repetition progress tracking
+
+## Required Imports
+
+When working with database operations, always import:
+
+```typescript
+import { db } from '@/lib/db';
+import { decks, cards, studySessions, cardProgress } from '@/lib/db/schema';
+import { eq, and, desc, asc, or, like, inArray } from 'drizzle-orm';
+```
+
+For predefined queries, import from:
+```typescript
+import { 
+  createDeck, 
+  getUserDecks, 
+  getDeckById, 
+  updateDeck, 
+  deleteDeck,
+  createCard, 
+  getDeckCards, 
+  updateCard, 
+  deleteCard,
+  recordStudySession,
+  getCardProgress,
+  updateCardProgress,
+  createCardProgress,
+  getCardsDueForReview
+} from '@/lib/db/queries';
+```
+
+## Database Operation Guidelines
+
+### 1. Use Predefined Query Functions
+- **ALWAYS** use the predefined functions from `queries.ts` when available
+- **ONLY** write custom queries when the predefined functions don't meet your needs
+- When creating new queries, add them to `queries.ts` for reusability
+
+### 2. Query Patterns
+- Use Drizzle's query builder syntax: `db.select().from(table).where(condition)`
+- Always use proper TypeScript types from the schema
+- Use Drizzle operators: `eq()`, `and()`, `or()`, `like()`, `inArray()`, etc.
+- Order results with `orderBy(desc(column))` or `orderBy(asc(column))`
+
+### 3. Error Handling
+- Wrap database operations in try-catch blocks
+- Handle database connection errors gracefully
+- Log errors appropriately for debugging
+
+### 4. Security
+- **ALWAYS** validate user input before database operations
+- **ALWAYS** use parameterized queries (Drizzle handles this automatically)
+- **ALWAYS** check user permissions before accessing data
+- **NEVER** expose sensitive data in API responses
+
+### 5. Performance
+- Use `select()` with specific fields when possible instead of `select()`
+- Use proper indexing (defined in schema)
+- Consider pagination for large result sets
+- Use transactions for multiple related operations
+
+## Example Usage
+
+### Correct Database Operations:
+```typescript
+// Using predefined queries
+const userDecks = await getUserDecks(userId);
+const deck = await getDeckById(deckId, userId);
+const newCard = await createCard(deckId, front, back);
+
+// Custom queries when needed
+const recentCards = await db
+  .select()
+  .from(cards)
+  .where(eq(cards.deckId, deckId))
+  .orderBy(desc(cards.createdAt))
+  .limit(10);
+```
+
+### Incorrect Database Operations:
+```typescript
+// DON'T: Raw SQL
+const result = await db.query('SELECT * FROM cards WHERE deck_id = $1', [deckId]);
+
+// DON'T: Direct table access without proper queries
+const cards = await cards.findMany({ where: { deckId } });
+```
+
+## Schema Modifications
+
+- **ONLY** modify the schema in `src/lib/db/schema.ts`
+- **ALWAYS** create and run migrations when changing schema
+- **ALWAYS** update TypeScript types when schema changes
+- **ALWAYS** update query functions when schema changes
+
+## Testing Database Operations
+
+- Use the test connection function: `src/lib/db/test-connection.ts`
+- Test queries in isolation before integrating
+- Use proper test data setup and teardown
+- Mock database operations in unit tests when appropriate

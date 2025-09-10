@@ -1,0 +1,215 @@
+---
+alwaysApply: true
+description: Authentication and data access security rules using Clerk
+---
+
+# Authentication & Data Access Security Rules
+
+## Clerk Authentication Policy
+
+- **ALWAYS** use Clerk for all authentication in this project
+- **NEVER** implement custom authentication logic
+- **ALWAYS** verify user authentication before any data access
+- **ALWAYS** validate that users can only access their own data
+
+## Required Clerk Imports
+
+For authentication and user management, always import:
+
+```typescript
+import { auth } from '@clerk/nextjs';
+import { currentUser } from '@clerk/nextjs';
+import { redirect } from 'next/navigation';
+```
+
+## Authentication Patterns
+
+### 1. Server-Side Authentication Check
+```typescript
+// In API routes and server components
+import { auth } from '@clerk/nextjs';
+
+export async function GET() {
+  const { userId } = auth();
+  
+  if (!userId) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  
+  // Proceed with authenticated user logic
+}
+```
+
+### 2. Client-Side Authentication Check
+```typescript
+// In client components
+import { useUser } from '@clerk/nextjs';
+
+export default function MyComponent() {
+  const { isLoaded, isSignedIn, user } = useUser();
+  
+  if (!isLoaded) return <div>Loading...</div>;
+  if (!isSignedIn) return <div>Please sign in</div>;
+  
+  // Proceed with authenticated user logic
+}
+```
+
+### 3. Protected Route Pattern
+```typescript
+// For pages that require authentication
+import { auth } from '@clerk/nextjs';
+import { redirect } from 'next/navigation';
+
+export default async function ProtectedPage() {
+  const { userId } = auth();
+  
+  if (!userId) {
+    redirect('/sign-in');
+  }
+  
+  // Page content for authenticated users
+}
+```
+
+## Data Access Security Rules
+
+### 1. User Data Isolation
+- **ALWAYS** filter database queries by `userId` from Clerk
+- **NEVER** allow access to data without user verification
+- **ALWAYS** validate user ownership before any data modification
+
+### 2. Database Query Security
+```typescript
+// CORRECT: Always filter by userId
+const userDecks = await getUserDecks(userId);
+const deck = await getDeckById(deckId, userId); // userId must be passed
+const userCards = await getDeckCards(deckId, userId);
+
+// INCORRECT: Never query without user context
+const allDecks = await db.select().from(decks); // SECURITY RISK
+const deck = await getDeckById(deckId); // Missing userId validation
+```
+
+### 3. API Route Security Pattern
+```typescript
+// In API routes, always verify user ownership
+export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const { userId } = auth();
+  
+  if (!userId) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  
+  const deckId = params.id;
+  
+  // Verify user owns the resource
+  const deck = await getDeckById(deckId, userId);
+  if (!deck) {
+    return new Response('Not Found', { status: 404 });
+  }
+  
+  // Proceed with authorized access
+  return Response.json(deck);
+}
+```
+
+### 4. Data Modification Security
+```typescript
+// Always verify ownership before modifications
+export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const { userId } = auth();
+  
+  if (!userId) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  
+  const deckId = params.id;
+  
+  // Verify ownership before update
+  const existingDeck = await getDeckById(deckId, userId);
+  if (!existingDeck) {
+    return new Response('Not Found', { status: 404 });
+  }
+  
+  // Proceed with authorized update
+  const updatedDeck = await updateDeck(deckId, updateData, userId);
+  return Response.json(updatedDeck);
+}
+```
+
+## Security Checklist
+
+### Before Any Data Access:
+- [ ] Verify user is authenticated (`userId` exists)
+- [ ] Pass `userId` to all database queries
+- [ ] Validate user owns the resource being accessed
+- [ ] Handle unauthorized access gracefully
+
+### Before Any Data Modification:
+- [ ] Verify user is authenticated
+- [ ] Verify user owns the resource
+- [ ] Use user-scoped update functions
+- [ ] Return appropriate error responses for unauthorized access
+
+### Error Handling:
+- [ ] Return 401 for unauthenticated users
+- [ ] Return 404 for resources not found or not owned by user
+- [ ] Never expose sensitive error details
+- [ ] Log security violations for monitoring
+
+## Common Security Anti-Patterns
+
+### ❌ NEVER DO:
+```typescript
+// Don't skip user verification
+const deck = await getDeckById(deckId);
+
+// Don't expose all user data
+const allDecks = await db.select().from(decks);
+
+// Don't trust client-side data
+const userId = request.body.userId; // Use auth() instead
+
+// Don't allow cross-user access
+const deck = await getDeckById(deckId); // Missing userId validation
+```
+
+### ✅ ALWAYS DO:
+```typescript
+// Always verify authentication
+const { userId } = auth();
+if (!userId) return unauthorized();
+
+// Always filter by user
+const deck = await getDeckById(deckId, userId);
+
+// Always validate ownership
+const userDecks = await getUserDecks(userId);
+
+// Always use user context
+const cards = await getDeckCards(deckId, userId);
+```
+
+## Middleware Security
+
+Ensure middleware protects routes:
+```typescript
+// In middleware.ts
+import { authMiddleware } from '@clerk/nextjs';
+
+export default authMiddleware({
+  publicRoutes: ['/sign-in', '/sign-up', '/'],
+  protectedRoutes: ['/dashboard', '/decks', '/study'],
+});
+```
+
+## Testing Security
+
+- Test with different user contexts
+- Verify unauthorized access is blocked
+- Test edge cases with invalid user IDs
+- Ensure error responses don't leak information
+- Test both authenticated and unauthenticated scenarios
+
+Remember: **Security is not optional**. Every data access must be user-scoped and authenticated.

@@ -1,0 +1,397 @@
+---
+alwaysApply: true
+description: Data handling patterns for server components, server actions, and validation using Zod
+---
+
+# Data Handling Patterns
+
+## Core Data Handling Principles
+
+- **ALWAYS** use server components for data retrieval (READ operations)
+- **ALWAYS** use server actions for data mutations (CREATE, UPDATE, DELETE operations)
+- **ALWAYS** use Zod for data validation with proper TypeScript types
+- **NEVER** use FormData as a type - always create explicit TypeScript interfaces
+
+## Server Components for Data Retrieval
+
+### 1. Data Fetching Pattern
+```typescript
+// ✅ CORRECT: Server component for data retrieval
+import { auth } from '@clerk/nextjs';
+import { getUserDecks, getDeckById } from '@/lib/db/queries';
+
+export default async function DeckListPage() {
+  const { userId } = auth();
+  
+  if (!userId) {
+    redirect('/sign-in');
+  }
+  
+  // Data fetching in server component
+  const userDecks = await getUserDecks(userId);
+  
+  return (
+    <div>
+      {userDecks.map(deck => (
+        <DeckCard key={deck.id} deck={deck} />
+      ))}
+    </div>
+  );
+}
+```
+
+### 2. Server Component Guidelines
+- **ALWAYS** fetch data directly in server components using database queries
+- **NEVER** use useEffect, useState, or client-side data fetching in server components
+- **ALWAYS** handle loading and error states at the component level
+- **ALWAYS** pass data as props to client components when needed
+
+### 3. Client Component Data Display
+```typescript
+// ✅ CORRECT: Client component receives data as props
+'use client';
+
+interface DeckCardProps {
+  deck: {
+    id: string;
+    name: string;
+    description: string | null;
+    createdAt: Date;
+  };
+}
+
+export default function DeckCard({ deck }: DeckCardProps) {
+  return (
+    <div className="p-4 border rounded">
+      <h3>{deck.name}</h3>
+      <p>{deck.description}</p>
+    </div>
+  );
+}
+```
+
+## Server Actions for Data Mutations
+
+### 1. Server Action Structure
+```typescript
+// ✅ CORRECT: Server action with Zod validation
+'use server';
+
+import { auth } from '@clerk/nextjs';
+import { z } from 'zod';
+import { createDeck } from '@/lib/db/queries';
+import { revalidatePath } from 'next/cache';
+
+// Define Zod schema
+const CreateDeckSchema = z.object({
+  name: z.string().min(1, 'Name is required').max(100, 'Name too long'),
+  description: z.string().max(500, 'Description too long').optional(),
+});
+
+// Define TypeScript type from Zod schema
+type CreateDeckInput = z.infer<typeof CreateDeckSchema>;
+
+export async function createDeckAction(input: CreateDeckInput) {
+  const { userId } = auth();
+  
+  if (!userId) {
+    throw new Error('Unauthorized');
+  }
+  
+  // Validate input with Zod
+  const validatedInput = CreateDeckSchema.parse(input);
+  
+  try {
+    const newDeck = await createDeck({
+      name: validatedInput.name,
+      description: validatedInput.description || null,
+      userId,
+    });
+    
+    revalidatePath('/decks');
+    return { success: true, deck: newDeck };
+  } catch (error) {
+    console.error('Error creating deck:', error);
+    return { success: false, error: 'Failed to create deck' };
+  }
+}
+```
+
+### 2. Server Action Guidelines
+- **ALWAYS** use 'use server' directive at the top of server action files
+- **ALWAYS** validate input with Zod schemas
+- **ALWAYS** create TypeScript types from Zod schemas using `z.infer<>`
+- **ALWAYS** authenticate users before processing actions
+- **ALWAYS** use revalidatePath() or revalidateTag() after mutations
+- **ALWAYS** handle errors gracefully and return meaningful responses
+
+### 3. Form Integration with Server Actions
+```typescript
+// ✅ CORRECT: Form using server action with proper types
+'use client';
+
+import { createDeckAction } from '@/actions/deck-actions';
+import { useState } from 'react';
+
+interface CreateDeckFormData {
+  name: string;
+  description?: string;
+}
+
+export default function CreateDeckForm() {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  
+  async function handleSubmit(formData: FormData) {
+    setIsSubmitting(true);
+    
+    // Convert FormData to typed object
+    const input: CreateDeckFormData = {
+      name: formData.get('name') as string,
+      description: formData.get('description') as string || undefined,
+    };
+    
+    try {
+      const result = await createDeckAction(input);
+      
+      if (result.success) {
+        // Handle success
+        console.log('Deck created:', result.deck);
+      } else {
+        // Handle error
+        console.error('Error:', result.error);
+      }
+    } catch (error) {
+      console.error('Unexpected error:', error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+  
+  return (
+    <form action={handleSubmit}>
+      <input name="name" required />
+      <textarea name="description" />
+      <button type="submit" disabled={isSubmitting}>
+        {isSubmitting ? 'Creating...' : 'Create Deck'}
+      </button>
+    </form>
+  );
+}
+```
+
+## Zod Validation Patterns
+
+### 1. Schema Definition
+```typescript
+// ✅ CORRECT: Comprehensive Zod schemas
+import { z } from 'zod';
+
+// Base schemas
+const DeckSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(100),
+  description: z.string().max(500).nullable(),
+  userId: z.string(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
+const CardSchema = z.object({
+  id: z.string().uuid(),
+  deckId: z.string().uuid(),
+  front: z.string().min(1).max(1000),
+  back: z.string().min(1).max(1000),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
+// Input schemas for mutations
+const CreateDeckSchema = z.object({
+  name: z.string().min(1, 'Name is required').max(100, 'Name too long'),
+  description: z.string().max(500, 'Description too long').optional(),
+});
+
+const UpdateDeckSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(100).optional(),
+  description: z.string().max(500).optional(),
+});
+
+const CreateCardSchema = z.object({
+  deckId: z.string().uuid(),
+  front: z.string().min(1, 'Front text is required').max(1000, 'Front text too long'),
+  back: z.string().min(1, 'Back text is required').max(1000, 'Back text too long'),
+});
+
+// TypeScript types from schemas
+export type Deck = z.infer<typeof DeckSchema>;
+export type Card = z.infer<typeof CardSchema>;
+export type CreateDeckInput = z.infer<typeof CreateDeckSchema>;
+export type UpdateDeckInput = z.infer<typeof UpdateDeckSchema>;
+export type CreateCardInput = z.infer<typeof CreateCardSchema>;
+```
+
+### 2. Validation in Server Actions
+```typescript
+// ✅ CORRECT: Proper validation in server actions
+export async function updateDeckAction(input: UpdateDeckInput) {
+  const { userId } = auth();
+  
+  if (!userId) {
+    throw new Error('Unauthorized');
+  }
+  
+  // Validate input
+  const validatedInput = UpdateDeckSchema.parse(input);
+  
+  // Verify ownership
+  const existingDeck = await getDeckById(validatedInput.id, userId);
+  if (!existingDeck) {
+    throw new Error('Deck not found');
+  }
+  
+  // Proceed with update
+  const updatedDeck = await updateDeck(validatedInput.id, validatedInput, userId);
+  revalidatePath('/decks');
+  
+  return { success: true, deck: updatedDeck };
+}
+```
+
+### 3. Error Handling with Zod
+```typescript
+// ✅ CORRECT: Proper error handling for validation
+export async function createCardAction(input: CreateCardInput) {
+  try {
+    const { userId } = auth();
+    
+    if (!userId) {
+      return { success: false, error: 'Unauthorized' };
+    }
+    
+    // Validate input with detailed error handling
+    const validatedInput = CreateCardSchema.safeParse(input);
+    
+    if (!validatedInput.success) {
+      return {
+        success: false,
+        error: 'Validation failed',
+        details: validatedInput.error.flatten().fieldErrors,
+      };
+    }
+    
+    // Verify deck ownership
+    const deck = await getDeckById(validatedInput.data.deckId, userId);
+    if (!deck) {
+      return { success: false, error: 'Deck not found' };
+    }
+    
+    const newCard = await createCard(validatedInput.data);
+    revalidatePath(`/decks/${validatedInput.data.deckId}`);
+    
+    return { success: true, card: newCard };
+  } catch (error) {
+    console.error('Error creating card:', error);
+    return { success: false, error: 'Internal server error' };
+  }
+}
+```
+
+## Anti-Patterns to Avoid
+
+### ❌ NEVER DO:
+```typescript
+// Don't use client-side data fetching in server components
+export default async function DeckList() {
+  const [decks, setDecks] = useState([]); // ❌ Wrong
+  
+  useEffect(() => {
+    fetchDecks().then(setDecks); // ❌ Wrong
+  }, []);
+}
+
+// Don't use FormData as a type
+export async function createDeckAction(formData: FormData) { // ❌ Wrong
+  const name = formData.get('name'); // ❌ No validation
+}
+
+// Don't skip validation
+export async function updateDeckAction(data: any) { // ❌ Wrong
+  const deck = await updateDeck(data.id, data); // ❌ No validation
+}
+
+// Don't use API routes for mutations
+export async function POST(request: Request) { // ❌ Wrong for mutations
+  // Use server actions instead
+}
+```
+
+### ✅ ALWAYS DO:
+```typescript
+// Use server components for data fetching
+export default async function DeckList() {
+  const { userId } = auth();
+  const decks = await getUserDecks(userId); // ✅ Correct
+  return <DeckListClient decks={decks} />;
+}
+
+// Use proper TypeScript types
+export async function createDeckAction(input: CreateDeckInput) { // ✅ Correct
+  const validatedInput = CreateDeckSchema.parse(input); // ✅ Validation
+}
+
+// Use server actions for mutations
+export async function updateDeckAction(input: UpdateDeckInput) { // ✅ Correct
+  // Server action implementation
+}
+```
+
+## File Organization
+
+### Server Actions Structure
+```
+src/
+  actions/
+    deck-actions.ts      # Deck-related server actions
+    card-actions.ts      # Card-related server actions
+    study-actions.ts     # Study session actions
+  lib/
+    validations/
+      schemas.ts         # Zod schemas
+      types.ts          # TypeScript types from schemas
+```
+
+### Example Server Action File
+```typescript
+// src/actions/deck-actions.ts
+'use server';
+
+import { auth } from '@clerk/nextjs';
+import { revalidatePath } from 'next/cache';
+import { CreateDeckSchema, UpdateDeckSchema } from '@/lib/validations/schemas';
+import type { CreateDeckInput, UpdateDeckInput } from '@/lib/validations/types';
+import { createDeck, updateDeck, deleteDeck, getDeckById } from '@/lib/db/queries';
+
+export async function createDeckAction(input: CreateDeckInput) {
+  // Implementation with validation
+}
+
+export async function updateDeckAction(input: UpdateDeckInput) {
+  // Implementation with validation
+}
+
+export async function deleteDeckAction(deckId: string) {
+  // Implementation with validation
+}
+```
+
+## Testing Data Handling
+
+- Test server components with mock data
+- Test server actions with various input scenarios
+- Test Zod validation with invalid inputs
+- Test error handling and edge cases
+- Test authentication requirements
+- Test data ownership validation
+
+Remember: **Data retrieval in server components, mutations in server actions, validation with Zod, and proper TypeScript types are non-negotiable**.

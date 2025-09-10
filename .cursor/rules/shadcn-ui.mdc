@@ -1,0 +1,20 @@
+---
+alwaysApply: true
+description: Use shadcn/ui for all UI elements; include init and add commands
+---
+# shadcn/ui Usage Policy
+
+- Always use shadcn/ui components for UI elements in this project.
+- If shadcn/ui is not initialized, run:
+
+```bash
+npx shadcn@latest init
+```
+
+- To add a specific component (example: button), run:
+
+```bash
+npx shadcn@latest add button
+```
+
+These commands are the authoritative way to set up and extend the shadcn/ui library in this codebase.
